@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Data (regenerate with: python -m src.generate_data)
+data/*.csv
+
+# Large per-loan output
+outputs/test_portfolio_ecl.csv
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/

@@ -1,0 +1,80 @@
+{
+  "data": {
+    "n_loans": 50000,
+    "n_train": 29984,
+    "n_val": 6375,
+    "n_test": 13641,
+    "default_rate": 0.046
+  },
+  "pd_logreg_raw": {
+    "roc_auc": 0.8319,
+    "gini": 0.6638,
+    "ks": 0.526,
+    "brier": 0.1517,
+    "calibration_gap": 0.278,
+    "mean_pd": 0.3249,
+    "observed_dr": 0.0469
+  },
+  "pd_gbm_challenger": {
+    "roc_auc": 0.8283,
+    "gini": 0.6567,
+    "ks": 0.5201,
+    "brier": 0.0393,
+    "calibration_gap": 0.0053,
+    "mean_pd": 0.0422,
+    "observed_dr": 0.0469
+  },
+  "pd_logreg_platt": {
+    "roc_auc": 0.8319,
+    "gini": 0.6638,
+    "ks": 0.526,
+    "brier": 0.0398,
+    "calibration_gap": 0.0123,
+    "mean_pd": 0.035,
+    "observed_dr": 0.0469
+  },
+  "platt": {
+    "a": 1.0483,
+    "b": -3.1963,
+    "calibration_gap_reduction": 0.9559
+  },
+  "score_psi_train_vs_test": 0.0094,
+  "tuning": {
+    "logreg": {
+      "C": 0.03,
+      "val_auc": 0.8389
+    },
+    "gbm": {
+      "params": {
+        "learning_rate": 0.03,
+        "max_depth": 3,
+        "max_iter": 300,
+        "min_samples_leaf": 50,
+        "l2_regularization": 1.0
+      },
+      "val_auc": 0.8291892571859865
+    },
+    "lgd": {
+      "params": {
+        "learning_rate": 0.03,
+        "max_depth": 3,
+        "max_iter": 200,
+        "min_samples_leaf": 30
+      },
+      "cv_mae": 0.12531935724638885
+    }
+  },
+  "lgd": {
+    "mae_model": 0.1258,
+    "mae_mean_baseline": 0.1927,
+    "r2": 0.556,
+    "n_defaults": 640
+  },
+  "ecl_test_portfolio": {
+    "ecl": 749998075,
+    "realised_loss": 946497269,
+    "ead": 90210440626,
+    "ecl_pct_ead": 0.0083,
+    "probability_weighted_ecl": 903715817
+  }
+}
