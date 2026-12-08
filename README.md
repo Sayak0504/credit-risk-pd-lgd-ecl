@@ -1,91 +1,100 @@
-credit losses are asymmetric (convex)—losses explode much faster during a downturn than they shrink during an economic boom# Credit Risk Modelling using Machine Learning — PD, LGD, ECL & Stress Testing
+# Credit Risk Modelling with Machine Learning — PD, LGD, ECL & Stress Testing
 
-An end-to-end credit-risk framework for a 50,000-loan corporate portfolio:
+An end-to-end, IFRS 9-style credit-risk framework for a 50,000-loan corporate portfolio. It estimates
+**Probability of Default (PD)** and **Loss Given Default (LGD)**, combines them with **Exposure at Default (EAD)**
+into **Expected Credit Loss (ECL)**, and stress-tests the portfolio under six macroeconomic scenarios.
 
 ```
-loans.csv ─► chronological split ─► PD model (Logistic Regression vs GBM challenger)
+loans.csv ─► out-of-time split ─► PD: Logistic Regression (champion) vs Gradient Boosting (challenger)
                                        │
                                        ▼
-                                Platt scaling (fit on 2021 validation year)
+                                Platt scaling (calibrated on 2021 hold-out)
                                        │
-defaulted loans ─► LGD model (HistGradientBoosting vs mean baseline)
+defaulted loans ─► LGD: HistGradientBoosting vs mean baseline
                                        │
                                        ▼
-                         ECL = PD × LGD × EAD  ─►  6 macro stress scenarios
+                         ECL = PD × LGD × EAD  ─►  6 macro stress scenarios + probability-weighted ECL
 ```
 
-## How to run
+## Highlights
+
+- **PD model:** out-of-time ROC-AUC **0.832** (Gini **0.664**, KS **0.526**); interpretable Logistic Regression matched a tuned Gradient Boosting challenger (AUC 0.828)
+- **Calibration:** Platt scaling cut the calibration gap by **96%** and Brier score from **0.152 → 0.040**, with ranking metrics mathematically unchanged
+- **LGD model:** MAE **0.126** vs **0.193** for a mean baseline, R² **0.56**
+- **Stress testing:** ECL rises **+87%** under a severe recession vs baseline; probability-weighted ECL exceeds baseline due to loss convexity
+- **Monitoring:** score PSI train → test = **0.009** (stable population)
+
+## Quick start
 
 ```bash
 pip install -r requirements.txt
-python -m src.generate_data     # creates data/loans.csv (skip if you have real data)
-python run_pipeline.py          # trains everything, writes outputs/
+python -m src.generate_data     # builds data/loans.csv
+python run_pipeline.py          # trains models, writes metrics, CSVs and figures to outputs/
 ```
 
-Runtime ≈ 30 s on a laptop.
+Runs in about 30 seconds on a laptop.
 
 ## Project structure
 
-| File | What it does |
+| File | Purpose |
 |---|---|
-| `src/config.py` | Column names, split dates, the 6 stress scenarios |
-| `src/generate_data.py` | Synthetic 50K corporate portfolio (2015–2023), incl. 2020 shock & 2022 rate hikes |
-| `src/data.py` | Loading, log transforms, out-of-time split, winsorizer |
-| `src/pd_model.py` | LR champion, HGB challenger, Platt scaler |
-| `src/lgd_model.py` | LGD regressor on defaulted loans, CV tuning |
-| `src/ecl.py` | ECL scoring and scenario stress test |
-| `src/metrics.py` | AUC, Gini, KS, Brier, calibration gap (ECE), PSI |
-| `run_pipeline.py` | Runs everything, saves metrics/CSVs/figures |
+| `src/config.py` | Column definitions, time-split boundaries, stress scenarios |
+| `src/generate_data.py` | Simulated corporate portfolio (2015–2023) with a 2020 shock and 2022–23 rate hikes |
+| `src/data.py` | Loading, transformations, out-of-time split, custom winsorizer |
+| `src/pd_model.py` | Logistic Regression champion, Gradient Boosting challenger, Platt scaler |
+| `src/lgd_model.py` | LGD regressor on defaulted loans with cross-validated tuning |
+| `src/ecl.py` | Portfolio ECL scoring and scenario stress testing |
+| `src/metrics.py` | AUC, Gini, KS, Brier, calibration error (ECE), PSI |
+| `run_pipeline.py` | Orchestrates the full pipeline and produces outputs |
 
 ## Data
 
-Each row is a corporate loan with borrower financials (leverage, interest coverage, current ratio,
-ROA, revenue, years in business, past delinquencies), facility terms (amount, term, spread, collateral,
-seniority, LTV), an internal rating grade, macro conditions (GDP growth, unemployment, policy rate),
-a **given EAD**, a **12-month default flag** and **realised LGD** for defaulters.
+The portfolio is **simulated** to reflect realistic corporate lending structure: borrower financials
+(leverage, interest coverage, current ratio, ROA, revenue, firm age, delinquency history), facility terms
+(amount, tenor, spread, collateral, seniority, LTV), an internal rating grade, and macroeconomic conditions
+(GDP growth, unemployment, policy rate). Each loan carries an EAD, a 12-month default flag (4.6% overall),
+and realised LGD where default occurred. Missing values and outliers are included deliberately.
 
-**Important:** `data/loans.csv` is synthetic. If your supervisor gives you the real thesis dataset,
-rename its columns to match `src/config.py` (or edit the lists there) and rerun — nothing else changes.
+The pipeline depends only on the column names in `src/config.py`, so any dataset with the same schema can be
+substituted.
 
 ## Methodology
 
-**1. Chronological split.** Train = 2015–2020, validation = 2021, test = 2022–2023. Random splits leak
-future information and overstate performance; out-of-time testing mimics real deployment.
+**1. Out-of-time validation.** Train on 2015–2020, tune and calibrate on 2021, test on 2022–2023. A random split
+would leak future information and overstate performance.
 
-**2. PD — Logistic Regression (champion).** Median imputation + missing-value indicators, 1st/99th
-percentile winsorization, standardisation, one-hot categoricals, L2 penalty (C tuned on validation AUC),
-`class_weight="balanced"` for the ~4.6% default rate. Chosen as champion because it is interpretable
-(coefficient signs can be checked against economic intuition), stable, and regulator-friendly.
+**2. PD — Logistic Regression (champion).** Median imputation with missing-value indicators, 1st/99th percentile
+winsorization, standardisation, one-hot encoding, L2 regularisation tuned on validation AUC, and balanced class
+weights for the low default rate. Coefficient signs align with economic intuition (leverage and weaker ratings
+increase risk; profitability and coverage reduce it).
 
-**3. PD — HistGradientBoosting (challenger).** Small grid on validation AUC. Used to test whether
-non-linear models add enough discrimination to justify lower interpretability.
+**3. PD — Gradient Boosting (challenger).** `HistGradientBoostingClassifier` with native categorical and missing-value
+handling, grid-searched on validation AUC. It did not outperform the linear model out-of-time, so the more
+interpretable model was retained.
 
-**4. Platt scaling.** Class weighting inflates PDs (raw mean PD ≫ observed default rate). We fit
-`PD_cal = σ(a·logit(PD_raw) + b)` on the validation year. Because `a > 0`, the map is strictly
-monotonic → loan rankings are identical → **AUC, Gini and KS are mathematically unchanged**; only the
-PD levels (Brier score, calibration gap) improve.
+**4. Calibration.** Class weighting inflates raw PDs, so Platt scaling is fit on the 2021 hold-out:
+`PD_cal = σ(a · logit(PD_raw) + b)`. Since `a > 0`, the transform is strictly monotonic and preserves loan ranking.
 
-**5. LGD.** HistGradientBoostingRegressor on defaulted loans only (collateral type, LTV, seniority,
-industry, size, macro), tuned by 5-fold CV MAE; compared against predicting the historical mean LGD.
+**5. LGD.** `HistGradientBoostingRegressor` trained only on defaulted loans, using collateral type, LTV, seniority,
+industry, size and macro conditions; tuned with 5-fold cross-validation.
 
-**6. ECL & stress testing.** `ECL = PD × LGD × EAD` for the test-period book. Both models take macro
-variables as inputs, so each scenario overwrites GDP growth / unemployment / policy rate and re-scores
-the whole book. A probability-weighted ECL (IFRS 9 style) is also reported.
+**6. ECL and stress testing.** `ECL = PD × LGD × EAD` per loan. Each scenario overrides the macro inputs for the whole
+book and re-scores both models. Scenario results are combined into a probability-weighted ECL.
 
-## Results (synthetic data, seed 42 — out-of-time test set, 13,641 loans)
+## Results
+
+Out-of-time test set: 13,641 loans originated 2022–2023.
 
 | PD model | ROC-AUC | Gini | KS | Brier | Calibration gap |
 |---|---|---|---|---|---|
 | Logistic Regression (raw) | 0.832 | 0.664 | 0.526 | 0.1517 | 0.2780 |
-| GBM challenger | 0.828 | 0.657 | 0.520 | 0.0393 | 0.0053 |
-| **LR + Platt scaling** | **0.832** | **0.664** | **0.526** | **0.0398** | **0.0123** |
+| Gradient Boosting | 0.828 | 0.657 | 0.520 | 0.0393 | 0.0053 |
+| **Logistic Regression + Platt** | **0.832** | **0.664** | **0.526** | **0.0398** | **0.0123** |
 
-- Platt scaling cut the calibration gap by **96%** and Brier from **0.152 → 0.040**, with AUC/Gini/KS unchanged.
-- Score PSI train → test = 0.009 (stable population).
-- **LGD:** MAE **0.126** vs **0.193** for the mean baseline, **R² 0.556** (640 test defaults).
-- **ECL backtest:** predicted ₹75.0 Cr vs realised ₹94.6 Cr loss on the test book. The PD was calibrated
-  on 2021, a benign year (4.1% default rate vs 4.7% in test), so it under-predicts — a good argument for
-  calibrating to a long-run average default rate.
+| LGD model | MAE | R² |
+|---|---|---|
+| Mean baseline | 0.193 | 0.00 |
+| **HistGradientBoosting** | **0.126** | **0.56** |
 
 | Scenario | GDP % | Unemp. % | Rate % | Mean PD | ECL % EAD | vs Baseline |
 |---|---|---|---|---|---|---|
@@ -105,18 +114,21 @@ the whole book. A probability-weighted ECL (IFRS 9 style) is also reported.
 </p>
 <img src="outputs/figures/lgd.png" width="90%">
 
-> Your CV numbers must be the ones **your** final run produces. Update the bullets after you run this
-> on your thesis data (or keep these numbers and describe the data as synthetic/simulated).
+## Key findings
 
-## Interview questions you should be ready for
+- **Interpretability at no cost:** the linear model matched gradient boosting out-of-time, supporting its use in a regulated setting.
+- **Ranking ≠ calibration:** class weighting gave strong discrimination but PDs ~3× too high; ECL requires both, so calibration is essential.
+- **Calibration window matters:** a backtest on the test book shows ECL of ₹75.0 Cr vs ₹94.6 Cr realised loss. Calibrating on a single benign year (4.1% default rate vs 4.7% in test) under-predicts; a long-run average default rate would be more robust.
+- **Loss convexity:** losses rise faster in downturns than they fall in upturns, so probability-weighted ECL exceeds the baseline estimate.
 
-1. **Why LR over GBM?** Comparable out-of-time AUC, interpretable coefficients, monotone and stable, easier to validate and explain to regulators.
-2. **Gini vs AUC?** Gini = 2·AUC − 1. **KS** = max gap between cumulative score distributions of defaulters and non-defaulters.
-3. **Why doesn't Platt change AUC?** It's a strictly increasing transform of the score; AUC only depends on ranking.
-4. **Why fit Platt on validation, not train?** Train scores are over-fit; calibration must be learned on unseen data.
-5. **Why chronological split?** Avoids look-ahead leakage; tests stability under changing economic regimes.
-6. **Why model LGD only on defaulted loans?** LGD is conditional on default by definition.
-7. **PD/LGD/EAD and ECL?** Probability of default × loss share given default × exposure at default = expected loss. IFRS 9 Stage 1 uses 12-month ECL; Stage 2/3 use lifetime ECL.
-8. **How do macro variables enter?** As model inputs representing conditions over the outcome window; in production they come from scenario forecasts.
-9. **What is PSI?** Population Stability Index — < 0.1 stable, 0.1–0.25 monitor, > 0.25 significant shift.
-10. **Limitations?** Synthetic data, 12-month horizon only, no lifetime PD term structure, no PD–LGD correlation modelling, scenario weights are assumptions.
+## Limitations and next steps
+
+- 12-month PD only; extend to lifetime PD term structures for IFRS 9 Stage 2 assets
+- Macro shocks applied uniformly across sectors; sector-specific sensitivities would be more realistic
+- Borrower financials held fixed under stress; second-round effects (rising leverage, falling profits) not modelled
+- PD–LGD correlation and scenario weights are assumptions
+- Add WoE/IV-based scorecard and rating-band cutoff analysis
+
+## Tech stack
+
+Python · pandas · NumPy · scikit-learn · SciPy · Matplotlib
